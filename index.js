@@ -121,6 +121,79 @@ app.post('/api/registros', async (req, res) => {
     }
 });
 
+app.get('/api/registros-detalle', async (req, res) => {
+    try {
+        const { rol, id_usuario } = req.query;
+        const params = [];
+        let whereClause = '';
+
+        if (rol !== 'admin') {
+            if (!id_usuario) {
+                return res.status(400).json({ error: 'El id_usuario es obligatorio para consultar registros del docente.' });
+            }
+
+            params.push(id_usuario);
+            whereClause = 'WHERE rc.id_usuario = $1';
+        }
+
+        const resultado = await pool.query(
+            `SELECT
+                rc.id_registro,
+                rc.fecha_hora,
+                rc.tema_clase,
+                rc.descripcion,
+                rc.espacio_fisico,
+                rc.estatus_sync,
+                u.id_usuario,
+                u.nombre_completo,
+                u.correo,
+                u.rol,
+                m.nombre_materia,
+                m.clave_materia,
+                g.nombre_grupo,
+                g.cuatrimestre,
+                COALESCE(
+                    json_agg(
+                        json_build_object(
+                            'id_evidencia', e.id_evidencia,
+                            'ruta_archivo', e.ruta_archivo,
+                            'fecha_subida', e.fecha_subida
+                        )
+                    ) FILTER (WHERE e.id_evidencia IS NOT NULL),
+                    '[]'::json
+                ) AS evidencias
+            FROM Registros_Clase rc
+            INNER JOIN Usuarios u ON u.id_usuario = rc.id_usuario
+            INNER JOIN Materias m ON m.id_materia = rc.id_materia
+            INNER JOIN Grupos g ON g.id_grupo = rc.id_grupo
+            LEFT JOIN Evidencias e ON e.id_registro = rc.id_registro
+            ${whereClause}
+            GROUP BY
+                rc.id_registro,
+                rc.fecha_hora,
+                rc.tema_clase,
+                rc.descripcion,
+                rc.espacio_fisico,
+                rc.estatus_sync,
+                u.id_usuario,
+                u.nombre_completo,
+                u.correo,
+                u.rol,
+                m.nombre_materia,
+                m.clave_materia,
+                g.nombre_grupo,
+                g.cuatrimestre
+            ORDER BY rc.fecha_hora DESC`,
+            params
+        );
+
+        res.json(resultado.rows);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Hubo un error al obtener el detalle de registros.' });
+    }
+});
+
 // ==========================================
 // RUTAS PARA "USUARIOS" Y "LOGIN"
 // ==========================================
